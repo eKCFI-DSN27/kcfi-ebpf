@@ -1,0 +1,10 @@
+.*.cmd
+*.ko
+*.mod
+*.mod.c
+*.o
+Module.symvers
+modules.order
+
+.cache/clangd/index
+compile_commands.json

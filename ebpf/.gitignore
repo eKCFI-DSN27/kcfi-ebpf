@@ -1,0 +1,6 @@
+*_kern.o
+*_user
+*.inc
+trace_data.txt
+fn_entries.txt
+policy_kern.o*.cache.json

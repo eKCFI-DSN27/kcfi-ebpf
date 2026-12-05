@@ -1,0 +1,24 @@
+#!/bin/bash
+
+cd linux-6.3.6
+export PATH=`realpath ../llvm-project_vanilla/build/bin`:$PATH
+
+uname -a
+
+for i in 1 2 3
+do
+ # clean up
+ make LLVM=1 mrproper > /dev/null 2>&1
+ make LLVM=1 tinyconfig > /dev/null 2>&1
+
+ # start timer
+ start=`date +%s`
+
+ make LLVM=1 -j`nproc` > ../linux_benchmark 2>&1
+
+ # stop timer
+ end=`date +%s`
+ elapsed="$(($end-$start))"
+ echo "Run $i $elapsed"
+
+done

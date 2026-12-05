@@ -1,0 +1,7 @@
+.vscode/
+**/compile_commands.json
+**/.cache
+benchmarks/LEBench/
+benchmarks/redis/
+benchmarks/memtier_benchmark/
+__pycache__/

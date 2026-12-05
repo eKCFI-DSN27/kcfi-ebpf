@@ -1,0 +1,109 @@
+TyPM / KallGraph: replaying a fixed analysis result
+
+Use the call-site table and linked vmlinux from the exact analyzed build.
+For KallGraph, first run analysis/kallgraph/run-postprocess.sh on the saved
+run directory. For TyPM, provide the complete analyzer log. Example:
+
+  python3 analysis/basic/get-kernel-function-decl-sloc.py --vmlinux "$VMLINUX" \
+      --symbolizer "$LLVM_BIN/llvm-symbolizer" --output "$OUT/functions.txt"
+  make -C analysis/basic LLVM_BIN="$LLVM_BIN" link-evidence
+  analysis/basic/link-evidence "$BC_LIST" "$ORIGINAL_LINUX_ROOT" "$VMLINUX" \
+      > "$OUT/link-evidence.jsonl"
+  python3 ec/stat.py --statictype typm --filestatic "$TYPM_LOG" \
+      --filellvm "$CALLSITE_TABLE" --linux-dir "$ORIGINAL_LINUX_ROOT" \
+      --vmlinux "$VMLINUX" --kfuncmap "$OUT/functions.txt" --action gen_cfi \
+      --link-evidence "$OUT/link-evidence.jsonl" --bc-list "$BC_LIST" \
+      2> "$OUT/typm.log"
+  python3 ebpf/gen_trace_inc.py --input "$OUT/typm.log" --output "$OUT/typm.inc"
+
+For KallGraph use --statictype kallgraph and its converted JSON Lines file.
+Use a new output directory; do not substitute a different run's addresses.
+
+Default (faithful): TyPM's preliminary dump is not the final result. Parse
+complete instruction records after declaration mapping, including empty sets,
+missing source locations and named targets without debug info. Require the
+final call and target totals to agree with the records. Match by
+normalized source line and, when reported, the call's KCFI type. This type
+selects the instruction, not its targets. With link evidence, require the
+complete IR call population at that line/type to be represented (including
+matching the module when reported). Check the linked PC's sideband type,
+source and innermost DWARF function/CU against an IR call. Untyped records
+cannot disambiguate different types on a line. All applicable complete
+records must project to exactly the same address set. That set can then apply
+to any number of binary copies: code generation need not preserve counts.
+Unreported IR calls, incompatible types and conflicting lists are not merged.
+An unlocated IR call of a compatible type in the same scope (or with unknown
+origin after nodebug inlining), and scopes without inline line tables, are
+not clone evidence. These checks establish debug/IR correspondence under the
+matched toolchain, not instruction-level provenance after arbitrary debug
+rewrites, runtime reachability, or coverage of code outside this ELF.
+
+Repeated module-qualified targets with the same defining module, name and
+declaration are a single identity, not additional entries. Local functions
+from the same header can be different identities: require their defining IR
+CU and the linked entry's outermost subprogram/CU to agree. A qualified
+subset gets only its own addresses. For TyPM's module-less Function* set,
+verify the initialization list in the log against the entire indexed input
+list. Multiple rows for a key can cover all its local definitions only when
+that complete population is exhausted and each selected identity is resolved.
+Equal numbers of printed rows and observed ELF addresses alone prove nothing.
+ThinLTO .llvm.<number> is a possible spelling, not proof of ownership.
+
+Weak-to-strong translation requires a weak IR definition, exactly one strong
+IR definition (no competing local/non-function identity), and its unique
+concrete linked symbol, matching external DWARF body/CU and an actual
+relocation from allocated ELF text/data. A hidden external localized by the
+kernel link can meet those requirements. A matching name is insufficient.
+
+A missing symbol, missing debug info, or an inlined instance is *not* proof
+that a callable body was eliminated. The only supported elimination proof is
+a private/internal definition marked dead in this exact link's normal
+ThinLTO combined index, matched by module path, input hash and function GUID,
+without contradictory ELF evidence. See analysis/basic/README.md. Without
+such proof a missing target excludes the entire site. A verified absent
+target contributes no entry; an all-absent linked set is `link_empty`, not
+`analyzer_empty`. Imported/renamed bodies without identity evidence,
+indistinguishable CUs, and ambiguous legacy graph names remain unresolved.
+
+`stat.py` discovers `link-evidence.jsonl` next to --kfuncmap or accepts it
+explicitly. It verifies the hashes of the ELF and ordered --bc-list (default:
+bc.list next to the evidence). Without a census it uses the declaration-only
+compatibility join: no new non-1:1 copy propagation, no multi-TU unions, no
+weak overrides and no elimination inference. STATIC_RAW_COUNTS counts
+instructions/raw occurrences; EXCLUDED and GEN_CFI_COUNTS count binary sites.
+PROJECTED records the proof categories for nontrivial emissions; those
+categories can overlap. Treat unresolved sites as coverage gaps, not
+zero-target measurements. Address lists and headers are canonical.
+
+Explicit inferred policy: --infer-targets enables source-line unions, line-zero
+inference, same-name fallbacks and partial target lists. --kcfi-filter and
+--kcfi-fallback imply this mode and additionally remove targets with known
+incompatible types or fill from a KCFI class, respectively. These are eKCFI
+decisions, not raw analyzer results. Historical TyPM+ is different again: gen_min_cfi emits
+static overrides only for strictly smaller distinct target lists, not their
+intersection. Fewer targets do not imply a subset or stronger enforcement.
+
+Older workflow:
+
+To get the CFI target list
+
+srctgt.py to get src and target list from vmlinux
+python3 srctgt.py ../../kernels/linux-6.3.6_indcallnop_small/vmlinux asdf
+
+getsrcline.py to get srcline info for each call site
+python3 getsrcline.py
+
+getkernfunc.py to get kernel function address map
+python3 getkernfunc.py ../../kernels/linux-6.3.6_indcallnop_small/vmlinux
+
+python3 stat.py --statictype typm --filestatic /path/to/typm/addrsrc.map.small --filellvm addrsrc.map.new1 --kfuncmap kfuncmap --vmlinux ../../kernels/linux-6.3.6_indcallnop_small/vmlinux >& targets3
+
+
+To start the CFI policy:
+1. sudo insmod mod/ekcfi.ko
+2. build the traces.inc holding the target list for the ebpf program
+   ./target/release/parse_trace -m generate-inc ../linux_indcallnop_small_rohashmap/System.map ../ec/cfi_data.txt asdf
+3. build the policy and policy_kern.o
+4. insert the ebpf program and CFI table, sudo ./policy
+5. overwrite the nops with our special jump for the indirect call sites we will be checking
+   sudo ekcfi_test/target/release/ekcfi_test --mode trace --cfi ec/cfi_data.test.txt

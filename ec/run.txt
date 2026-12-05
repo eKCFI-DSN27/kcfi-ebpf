@@ -1,0 +1,14 @@
+eKCFI and eKCFI+Callsite
+python3 ./parse_trace.py ./trace_data.txt
+
+
+LLVM KCFI
+python3 ./ec.py ./vmlinux ./icstargets4.txt ./trace_data.txt
+
+
+LLVM KCFI (static)
+python3 ./ec_all.py ./vmlinux ./icstargets4.txt ./trace_data.txt
+
+
+eKCFI (+static rest) and eKCFI+Callsite (+static rest)
+python3 ./parse_trace_all.py ./trace_data.txt

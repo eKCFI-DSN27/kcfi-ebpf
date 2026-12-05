@@ -1,0 +1,8 @@
+bc.list
+vmlinux-disas.txt
+llvm-kcfi-ec.json
+llvm-kcfi-ec-with-sloc.txt
+addr-to-func-map.json
+function-sloc-and-addresses.txt
+link-evidence
+link-evidence.jsonl
